@@ -1,0 +1,245 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard | PM Dashboard</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="{% static 'css/base.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/sidebar.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/admin.css' %}" />
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__top">
+        <div class="brand">
+          <div class="brand__mark">PM</div>
+          <div>
+            <div class="brand__title">PM Dashboard</div>
+            <div class="brand__sub">Admin Panel</div>
+          </div>
+        </div>
+
+        <button class="icon-btn sidebar__close" id="sidebarCloseBtn" type="button" aria-label="Close sidebar">
+          ✕
+        </button>
+      </div>
+
+      <nav class="sidebar__nav">
+        <button class="nav-link active" data-section="overview" type="button">Overview</button>
+        <button class="nav-link" data-section="predictions" type="button">Predictions</button>
+        <button class="nav-link" data-section="machines" type="button">Machines</button>
+        <button class="nav-link" data-section="users" type="button">Users</button>
+        <button class="nav-link" data-section="charts" type="button">Charts</button>
+      </nav>
+
+      <div class="sidebar__bottom">
+        <div class="sidebar-user-card">
+          <div class="sidebar-user-card__label">Logged in as</div>
+          <div class="sidebar-user-card__name" id="adminName">Admin</div>
+          <div class="sidebar-user-card__role">Administrator</div>
+        </div>
+
+        <button class="btn btn--danger btn--full" id="logoutBtn" type="button">Logout</button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar__left">
+          <button class="icon-btn" id="sidebarToggleBtn" type="button" aria-label="Open sidebar">☰</button>
+          <div>
+            <h1 class="page-title">Admin Dashboard</h1>
+            <p class="page-subtitle">System monitoring and management</p>
+          </div>
+        </div>
+
+        <div class="topbar__right">
+          <button class="icon-btn" id="themeToggleBtn" type="button" aria-label="Toggle theme">◐</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section class="panel-section active" id="section-overview">
+          <div class="stats-grid">
+            <article class="stat-card">
+              <div class="stat-card__label">Total Predictions</div>
+              <div class="stat-card__value" id="totalPredictions">0</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-card__label">Total Failures</div>
+              <div class="stat-card__value" id="totalFailures">0</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-card__label">Failure Rate</div>
+              <div class="stat-card__value" id="failureRate">0%</div>
+            </article>
+            <article class="stat-card">
+              <div class="stat-card__label">Active Machines</div>
+              <div class="stat-card__value" id="activeMachines">0</div>
+            </article>
+          </div>
+
+          <div class="card">
+            <div class="card__header">
+              <h2>Recent Alerts</h2>
+            </div>
+            <div id="recentAlerts" class="stack-list">
+              <div class="empty-state">Loading alerts...</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" id="section-predictions">
+          <div class="card">
+            <div class="card__header">
+              <h2>Prediction History</h2>
+              <button class="btn btn--secondary" id="refreshPredictionsBtn" type="button">Refresh</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Machine</th>
+                    <th>User</th>
+                    <th>Failure</th>
+                    <th>Failure Type</th>
+                    <th>Health</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody id="predictionsTableBody">
+                  <tr>
+                    <td colspan="7" class="table-empty">Loading predictions...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" id="section-machines">
+          <div class="card">
+            <div class="card__header">
+              <h2>Machine Status</h2>
+              <button class="btn btn--secondary" id="refreshMachinesBtn" type="button">Refresh</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Machine ID</th>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Location</th>
+                    <th>Health</th>
+                    <th>Last Prediction</th>
+                  </tr>
+                </thead>
+                <tbody id="machinesTableBody">
+                  <tr>
+                    <td colspan="6" class="table-empty">Loading machines...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" id="section-users">
+          <div class="card">
+            <div class="card__header">
+              <h2>Users</h2>
+              <button class="btn btn--primary" id="toggleCreateUserBtn" type="button">Create User</button>
+            </div>
+
+            <form id="createUserForm" class="form-grid hidden">
+              <div class="form-group">
+                <label for="newUsername">Username</label>
+                <input type="text" id="newUsername" required />
+              </div>
+              <div class="form-group">
+                <label for="newEmail">Email</label>
+                <input type="email" id="newEmail" required />
+              </div>
+              <div class="form-group">
+                <label for="newPassword">Password</label>
+                <input type="password" id="newPassword" required />
+              </div>
+              <div class="form-group">
+                <label for="newRole">Role</label>
+                <select id="newRole">
+                  <option value="operator">operator</option>
+                  <option value="admin">admin</option>
+                </select>
+              </div>
+
+              <div class="form-actions">
+                <button class="btn btn--primary" type="submit">Save User</button>
+              </div>
+              <div class="form-message" id="createUserMsg"></div>
+            </form>
+
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTableBody">
+                  <tr>
+                    <td colspan="4" class="table-empty">Loading users...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" id="section-charts">
+          <div class="chart-grid">
+            <article class="card chart-card">
+              <div class="card__header">
+                <h2>Failure Type Distribution</h2>
+              </div>
+              <canvas id="failureTypeChart"></canvas>
+            </article>
+
+            <article class="card chart-card">
+              <div class="card__header">
+                <h2>Machine Health Distribution</h2>
+              </div>
+              <canvas id="machineHealthChart"></canvas>
+            </article>
+
+            <article class="card chart-card chart-card--wide">
+              <div class="card__header">
+                <h2>Prediction Trend</h2>
+              </div>
+              <canvas id="predictionTrendChart"></canvas>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="{% static 'js/api.js' %}"></script>
+  <script src="{% static 'js/admin.js' %}"></script>
+</body>
+</html>

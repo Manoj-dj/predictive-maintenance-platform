@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Operator Dashboard — PM Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&display=swap" rel="stylesheet" />
+  {% load static %}
+  <link rel="stylesheet" href="{% static 'css/operator.css' %}" />
+  <style>
+    /* ── Operator-specific overrides ──────────────────────── */
+    .predict-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-6);
+      align-items: start;
+    }
+    @media (max-width: 900px) { .predict-layout { grid-template-columns: 1fr; } }
+
+    .predict-form { display: flex; flex-direction: column; gap: var(--space-1); }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-4);
+    }
+    @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } }
+
+    .form-group { display: flex; flex-direction: column; gap: var(--space-1); }
+    .form-label { font-size: var(--text-sm); font-weight: 500; color: var(--color-text); }
+    .form-hint  { font-size: var(--text-xs); color: var(--color-text-muted); }
+
+    .form-input {
+      padding: var(--space-3) var(--space-4);
+      background: var(--color-bg);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      font-size: var(--text-sm);
+      color: var(--color-text);
+      width: 100%;
+    }
+    .form-input:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px var(--color-primary-highlight);
+    }
+    .form-input::placeholder { color: var(--color-text-faint); }
+
+    /* Result panel */
+    .result-panel {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      padding: var(--space-8);
+      min-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .result-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-3);
+      color: var(--color-text-muted);
+      text-align: center;
+    }
+    .result-empty p { font-size: var(--text-sm); max-width: 26ch; }
+
+    .result-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-3);
+      width: 100%;
+      text-align: center;
+      padding: var(--space-4);
+    }
+    .result-card.result-healthy { color: var(--color-success); }
+    .result-card.result-failure { color: var(--color-notification); }
+
+    .result-status-text {
+      font-size: var(--text-lg);
+      font-weight: 700;
+    }
+    .result-failure-type {
+      font-size: var(--text-sm);
+      color: var(--color-text-muted);
+      background: var(--color-surface-offset);
+      border-radius: var(--radius-full);
+      padding: var(--space-1) var(--space-4);
+    }
+    .result-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+      justify-content: center;
+      margin-top: var(--space-2);
+    }
+    .result-meta span {
+      font-size: var(--text-xs);
+      color: var(--color-text-muted);
+      background: var(--color-surface-offset);
+      border-radius: var(--radius-md);
+      padding: var(--space-2) var(--space-3);
+    }
+    .result-meta strong { color: var(--color-text); }
+
+    /* Machines grid */
+    .machine-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(240px,100%), 1fr));
+      gap: var(--space-4);
+    }
+    .machine-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      transition: box-shadow var(--transition-interactive);
+    }
+    .machine-card:hover { box-shadow: var(--shadow-md); }
+    .machine-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .machine-id { font-weight: 700; font-size: var(--text-sm); }
+    .machine-name { font-size: var(--text-sm); font-weight: 600; color: var(--color-text); }
+    .machine-meta { font-size: var(--text-xs); color: var(--color-text-muted); }
+    .machine-status-label {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      text-transform: capitalize;
+      padding: var(--space-1) var(--space-3);
+      border-radius: var(--radius-full);
+      width: fit-content;
+    }
+    .machine-healthy .machine-status-label { background: var(--color-success-highlight); color: var(--color-success); }
+    .machine-at_risk .machine-status-label { background: var(--color-warning-highlight); color: var(--color-warning); }
+    .machine-critical .machine-status-label { background: var(--color-notification-highlight); color: var(--color-notification); }
+    .machine-offline .machine-status-label { background: var(--color-surface-dynamic); color: var(--color-text-muted); }
+
+    .health-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .health-dot-healthy  { background: var(--color-success); }
+    .health-dot-at_risk  { background: var(--color-warning); }
+    .health-dot-critical { background: var(--color-notification); animation: pulse 1.4s ease infinite; }
+    .health-dot-offline  { background: var(--color-text-faint); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: .6; transform: scale(1.3); }
+    }
+
+    .machine-last, .machine-footer { font-size: var(--text-xs); color: var(--color-text-muted); }
+    .skeleton-card {
+      height: 180px;
+      border-radius: var(--radius-lg);
+    }
+
+    /* Alerts */
+    .alerts-list { display: flex; flex-direction: column; gap: var(--space-3); }
+    .alert-item {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-4);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4) var(--space-5);
+    }
+    .alert-icon { color: var(--color-notification); flex-shrink: 0; padding-top: 2px; }
+    .alert-body { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); }
+    .alert-title { font-size: var(--text-sm); font-weight: 600; color: var(--color-text); }
+    .alert-meta  { font-size: var(--text-xs); color: var(--color-text-muted); }
+    .alert-readings { font-size: var(--text-xs); color: var(--color-text-faint); margin-top: var(--space-1); }
+    .alert-right {
+      display: flex; flex-direction: column;
+      align-items: flex-end; gap: var(--space-2); flex-shrink: 0;
+    }
+    .alert-confidence { font-size: var(--text-xs); }
+
+    .alert-critical .alert-icon { color: var(--color-notification); }
+    .alert-at_risk  .alert-icon { color: var(--color-warning); }
+
+    /* Empty states */
+    .empty-state-panel {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: var(--space-3);
+      padding: var(--space-16) var(--space-8);
+      color: var(--color-text-muted); text-align: center;
+    }
+    .empty-state-panel svg { color: var(--color-text-faint); }
+    .empty-state-panel p { font-size: var(--text-sm); max-width: 36ch; }
+    .empty-grid-msg { grid-column: 1/-1; padding: var(--space-12) var(--space-8); text-align: center; color: var(--color-text-muted); }
+
+    /* Misc */
+    .num { font-variant-numeric: tabular-nums; }
+    .small { font-size: var(--text-xs); }
+    .inline-error {
+      background: var(--color-notification-highlight);
+      color: var(--color-notification);
+      border: 1px solid oklch(from var(--color-notification) l c h / 0.2);
+      border-radius: var(--radius-md);
+      padding: var(--space-2) var(--space-4);
+      font-size: var(--text-sm);
+      margin-top: var(--space-2);
+    }
+    .table-error {
+      text-align: center;
+      padding: var(--space-6);
+      color: var(--color-notification);
+      font-size: var(--text-sm);
+    }
+    .spin {
+      animation: spinner 0.7s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spinner { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="app-body">
+
+<!-- ════════════════════════════════ SIDEBAR ════════════════════════════════ -->
+<aside class="sidebar" id="sidebar" role="navigation" aria-label="Operator navigation">
+
+  <div class="sidebar-header">
+    <div class="sidebar-logo">
+      <!-- SVG logo: stylised factory + gear mark -->
+      <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-label="PM Dashboard" role="img" style="color:var(--color-primary)">
+        <rect width="36" height="36" rx="8" fill="currentColor" opacity="0.12"/>
+        <path d="M8 26V14l10-6 10 6v12" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/>
+        <rect x="14" y="19" width="8" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none"/>
+        <circle cx="18" cy="14" r="2" fill="currentColor"/>
+      </svg>
+      <span class="sidebar-logo-text">PM Dashboard</span>
+    </div>
+    <button class="sidebar-close" id="sidebar-close" aria-label="Close sidebar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="sidebar-user">
+    <div class="user-avatar" id="user-avatar" aria-hidden="true">OP</div>
+    <div>
+      <div class="user-name" id="user-name">Operator</div>
+      <div class="user-role-badge">Operator</div>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav" aria-label="Sections">
+    <a href="#predict" class="nav-item active" data-section="predict">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <polygon points="5 3 19 12 5 21 5 3"/>
+      </svg>
+      Run Prediction
+    </a>
+
+    <a href="#history" class="nav-item" data-section="history">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>
+      </svg>
+      My History
+    </a>
+
+    <a href="#machines" class="nav-item" data-section="machines">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="14" rx="2"/>
+        <path d="M8 21h8m-4-4v4"/>
+      </svg>
+      Machine Status
+    </a>
+
+    <a href="#alerts" class="nav-item" data-section="alerts">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+      </svg>
+      Alerts
+      <span class="nav-badge" id="alert-count" style="display:none" aria-label="failure alerts">0</span>
+    </a>
+  </nav>
+
+  <!-- admin shortcut (hidden unless role=admin) -->
+  <a href="/admin-panel/" id="admin-link" class="nav-item" style="display:none;margin-top:auto;border-top:1px solid var(--color-divider);padding-top:var(--space-4)">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="12" cy="8" r="4"/><path d="M6 20v-2a6 6 0 0 1 12 0v2"/>
+      <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+    </svg>
+    Admin Panel
+  </a>
+
+  <button class="sidebar-logout" id="logout-btn">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+      <polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+    </svg>
+    Logout
+  </button>
+</aside>
+
+<!-- ════════════════════════════════ APP LAYOUT ═════════════════════════════ -->
+<div class="app-layout">
+
+  <!-- Topbar -->
+  <header class="topbar">
+    <button class="topbar-menu" id="sidebar-toggle" aria-label="Open navigation menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
+    <h1 class="topbar-title" id="page-title">Run Prediction</h1>
+    <button class="theme-toggle" data-theme-toggle aria-label="Toggle colour theme">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+      </svg>
+    </button>
+  </header>
+
+  <main class="main-content" id="main-content">
+
+    <!-- ── KPI Bar ──────────────────────────────────────────────────────────── -->
+    <section class="kpi-row" aria-label="My key metrics">
+      <div class="kpi-card">
+        <div class="kpi-label">My Predictions</div>
+        <div class="kpi-value" id="kpi-total">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Today</div>
+        <div class="kpi-value" id="kpi-today">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Failures Found</div>
+        <div class="kpi-value kpi-danger" id="kpi-failures">—</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Failure Rate</div>
+        <div class="kpi-value" id="kpi-rate">—</div>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- SECTION: Predict                                                       -->
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <section class="section-panel" id="section-predict" data-section="predict">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Run Failure Prediction</h2>
+          <p class="section-desc">Enter live sensor readings to predict machine failure.</p>
+        </div>
+      </div>
+
+      <div class="predict-layout">
+
+        <!-- Form -->
+        <form id="predict-form" novalidate aria-label="Prediction input form">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="machine_id">Machine ID</label>
+              <input class="form-input" type="text" id="machine_id" name="machine_id"
+                     placeholder="e.g. M-001" value="M-001" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="machine_type">Machine Type <span aria-hidden="true">*</span></label>
+              <select class="form-input" id="machine_type" name="machine_type" required>
+                <option value="">Select type…</option>
+                <option value="L">L — Low</option>
+                <option value="M" selected>M — Medium</option>
+                <option value="H">H — High</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:var(--space-4)">
+            <div class="form-group">
+              <label class="form-label" for="air_temperature">Air Temperature (K)</label>
+              <input class="form-input" type="number" id="air_temperature" name="air_temperature"
+                     step="0.1" value="298.1" required />
+              <span class="form-hint">Normal range: 295 – 305 K</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="process_temperature">Process Temperature (K)</label>
+              <input class="form-input" type="number" id="process_temperature" name="process_temperature"
+                     step="0.1" value="308.6" required />
+              <span class="form-hint">Normal range: 306 – 314 K</span>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:var(--space-4)">
+            <div class="form-group">
+              <label class="form-label" for="rotational_speed">Rotational Speed (RPM)</label>
+              <input class="form-input" type="number" id="rotational_speed" name="rotational_speed"
+                     value="1551" required />
+              <span class="form-hint">Normal range: 1168 – 2886 RPM</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="torque">Torque (Nm)</label>
+              <input class="form-input" type="number" id="torque" name="torque"
+                     step="0.1" value="42.8" required />
+              <span class="form-hint">Normal range: 3.8 – 76.6 Nm</span>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:var(--space-4)">
+            <div class="form-group">
+              <label class="form-label" for="tool_wear">Tool Wear (min)</label>
+              <input class="form-input" type="number" id="tool_wear" name="tool_wear"
+                     value="0" min="0" max="253" required />
+              <span class="form-hint">Range: 0 – 253 min</span>
+            </div>
+          </div>
+
+          <div id="predict-error" class="inline-error" role="alert" aria-live="polite" style="display:none"></div>
+
+          <button type="submit" class="btn-primary" id="predict-btn" style="margin-top:var(--space-6);width:100%">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            Run Prediction
+          </button>
+        </form>
+
+        <!-- Result panel -->
+        <div class="result-panel" id="result-panel" aria-live="polite" aria-label="Prediction result">
+          <div class="result-empty" id="result-empty">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+            <p>Submit the form to see the machine health prediction here.</p>
+          </div>
+
+          <div class="result-card" id="result-card" style="display:none">
+            <div class="result-status-icon" id="result-icon"></div>
+            <div class="result-status-text" id="result-status-text">—</div>
+            <div class="result-failure-type" id="result-failure-type">—</div>
+            <div class="result-meta">
+              <span>Machine<br/><strong id="result-machine-id">—</strong></span>
+              <span>Health<br/><strong id="result-health">—</strong></span>
+              <span>Inference<br/><strong id="result-inference">—</strong></span>
+              <span>Confidence<br/><strong id="result-confidence">—</strong></span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- SECTION: History                                                       -->
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <section class="section-panel hidden" id="section-history" data-section="history">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">My Prediction History</h2>
+          <p class="section-desc">Last 50 predictions you have run.</p>
+        </div>
+        <button class="btn-secondary btn-sm" id="refresh-history">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="data-table" aria-label="My prediction history">
+          <thead>
+            <tr>
+              <th>Machine</th>
+              <th>Type</th>
+              <th>Tool Wear</th>
+              <th>Failure?</th>
+              <th>Failure Type</th>
+              <th>Health</th>
+              <th>Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody">
+            <tr><td colspan="7" class="table-empty">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="empty-state-panel" id="history-empty" style="display:none">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+          <path d="M12 7v5l4 2"/>
+        </svg>
+        <p>No predictions yet. Run your first prediction above.</p>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- SECTION: Machines                                                      -->
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <section class="section-panel hidden" id="section-machines" data-section="machines">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Machine Health Status</h2>
+          <p class="section-desc">Current health status for all registered machines.</p>
+        </div>
+        <button class="btn-secondary btn-sm" id="refresh-machines">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="machine-grid" id="machine-grid">
+        <div class="skeleton-card skeleton"></div>
+        <div class="skeleton-card skeleton"></div>
+        <div class="skeleton-card skeleton"></div>
+        <div class="skeleton-card skeleton"></div>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- SECTION: Alerts                                                        -->
+    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <section class="section-panel hidden" id="section-alerts" data-section="alerts">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Failure Alerts</h2>
+          <p class="section-desc">Recent machine failure predictions across all operators.</p>
+        </div>
+        <button class="btn-secondary btn-sm" id="refresh-alerts">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="alerts-list" id="alerts-list">
+        <div class="table-empty">Loading alerts…</div>
+      </div>
+
+      <div class="empty-state-panel" id="alerts-empty" style="display:none">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+        </svg>
+        <p>All clear — no failure alerts at this time.</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ── Scripts ────────────────────────────────────────────────────────────── -->
+<script>
+  // Pass tokens from Django context if needed (for first load)
+  // If using DRF token from login redirect hash, operator.js handles it.
+  window.pmAuth = window.pmAuth || {};
+</script>
+<script src="{% static 'js/api.js' %}"></script>
+<script src="{% static 'js/operator.js' %}"></script>
+</body>
+</html>
