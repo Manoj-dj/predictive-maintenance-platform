@@ -285,3 +285,51 @@
 @media (max-width: 480px) {
   .chart-wrap { height: 160px; }
 }
+
+/* ── Table responsive wrapper ────────────────────────────────── */
+.table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ── Form feedback messages ──────────────────────────────────── */
+.form-feedback {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  margin-top: var(--space-3);
+  display: block;
+  min-height: 0;
+}
+.form-feedback--success {
+  background: var(--color-success-light);
+  color: var(--color-success);
+  border: 1px solid rgba(22, 163, 74, 0.2);
+}
+.form-feedback--error {
+  background: var(--color-danger-light);
+  color: var(--color-danger);
+  border: 1px solid rgba(220, 38, 38, 0.2);
+}
+
+/* ── KPI value color variants ────────────────────────────────── */
+.kpi-danger  { color: var(--color-danger); }
+.kpi-success { color: var(--color-success); }
+.kpi-warning { color: var(--color-warning); }
+
+/* ── Chart empty state ───────────────────────────────────────── */
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+
+/* ── EDA charts responsive ───────────────────────────────────── */
+@media (max-width: 900px) {
+  .eda-charts-grid { grid-template-columns: 1fr; }
+  .drawer-form-grid { grid-template-columns: 1fr; }
+}

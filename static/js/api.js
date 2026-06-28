@@ -6,13 +6,41 @@
 
 'use strict';
 
-// ── In-memory auth store (never localStorage — XSS safe) ──────
+// ── Auth store — in-memory + sessionStorage for redirect survival ──
 window.PM = window.PM || {};
 window.PM.auth = {
   accessToken:  null,
   refreshToken: null,
   user:         null,
 };
+
+// Restore from sessionStorage on every page load
+(function restoreSession() {
+  try {
+    const saved = sessionStorage.getItem('pm_auth');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      window.PM.auth.accessToken  = parsed.accessToken  || null;
+      window.PM.auth.refreshToken = parsed.refreshToken || null;
+      window.PM.auth.user         = parsed.user         || null;
+    }
+  } catch (e) { /* ignore */ }
+})();
+
+// Persist current tokens to sessionStorage (call after login or token refresh)
+function saveSession() {
+  try {
+    sessionStorage.setItem('pm_auth', JSON.stringify({
+      accessToken:  window.PM.auth.accessToken,
+      refreshToken: window.PM.auth.refreshToken,
+      user:         window.PM.auth.user,
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem('pm_auth'); } catch (e) { /* ignore */ }
+}
 
 // ── Base URL — change to your Django server URL if different ───
 const API_BASE = 'http://127.0.0.1:8000/api';
@@ -64,6 +92,7 @@ async function refreshAccessToken() {
 
     const data = await res.json();
     window.PM.auth.accessToken = data.access;
+    saveSession(); // persist refreshed token
 
     // Drain the queue with the new token
     _refreshQueue.forEach(p => p.resolve(data.access));
@@ -75,6 +104,7 @@ async function refreshAccessToken() {
     _refreshQueue = [];
     // Force logout
     window.PM.auth = { accessToken: null, refreshToken: null, user: null };
+    clearSession();
     window.location.href = '/';
     throw err;
 
@@ -198,10 +228,11 @@ async function apiLogin(username, password) {
     throw new Error(extractError(data, res.status));
   }
 
-  // Store tokens in memory
+  // Store tokens in memory AND sessionStorage (so they survive page redirect)
   window.PM.auth.accessToken  = data.access;
   window.PM.auth.refreshToken = data.refresh;
   window.PM.auth.user         = data.user;
+  saveSession();
 
   return data;
 }
@@ -214,7 +245,21 @@ async function apiLogout() {
     } catch (e) { /* ignore — server may already have invalidated */ }
   }
   window.PM.auth = { accessToken: null, refreshToken: null, user: null };
+  clearSession();
 }
+
+// ── PMApi compatibility shim (used by admin.js) ────────────────
+// admin.js calls window.PMApi.getProfile(), window.PMApi.getAdminDashboardStats() etc.
+window.PMApi = {
+  getProfile:            () => apiGet('/auth/profile/'),
+  getAdminDashboardStats:() => apiGet('/dashboard/stats/'),
+  getPredictionHistory:  () => apiGet('/predictions/history/'),
+  getMachineStatus:      () => apiGet('/machines/status/'),
+  getUsers:              () => apiGet('/auth/users/'),
+  getAlerts:             () => apiGet('/predictions/alerts/?limit=20'),
+  createUser:            (data) => apiPost('/auth/users/', data),
+  logout:                () => apiLogout(),
+};
 
 // ── Auth guard — call at top of each protected page ───────────
 async function requireAuth(requiredRole = null) {

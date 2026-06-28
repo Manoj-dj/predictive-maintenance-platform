@@ -59,42 +59,110 @@ def determine_health_status(predicted_failure: bool, failure_type: str, tool_wea
 def parse_sagemaker_response(response_body: str) -> dict:
     """
     Parses SageMaker endpoint response.
-    Handles multiple formats depending on how the model was trained:
-    - JSON list: [0] or [1] (XGBoost style)
-    - JSON dict: {"predicted_label": 0, "failure_type": "No Failure"}
-    - Plain int string: "0" or "1"
+
+    Supported formats:
+    - JSON list:
+        [0]
+        [1]
+
+    - JSON dict:
+        {
+            "predicted_class_id": 0,
+            "predicted_label": "No Failure",
+            "confidence": 0.9999,
+            "probabilities": {...}
+        }
+
+        OR
+
+        {
+            "prediction": 1,
+            "failure_type": "Tool Wear Failure"
+        }
+
+    - Plain string:
+        "0"
+        "1"
     """
+
     stripped = response_body.strip()
+
     try:
         result = json.loads(stripped)
+
+        # --------------------------------------------------
+        # JSON LIST
+        # --------------------------------------------------
         if isinstance(result, list):
             predicted_failure = bool(int(result[0]))
-            failure_type = 'No Failure' if not predicted_failure else 'Unknown'
+            failure_type = (
+                "Unknown" if predicted_failure else "No Failure"
+            )
+
+        # --------------------------------------------------
+        # JSON DICT
+        # --------------------------------------------------
         elif isinstance(result, dict):
-            predicted_failure = bool(
-                result.get('predicted_label', result.get('prediction', 0))
-            )
-            failure_type = result.get(
-                'failure_type',
-                'Unknown' if predicted_failure else 'No Failure'
-            )
+
+            # Preferred format from your SageMaker endpoint
+            if "predicted_class_id" in result:
+                predicted_failure = int(result["predicted_class_id"]) != 0
+
+            # Generic numeric prediction
+            elif "prediction" in result:
+                predicted_failure = bool(int(result["prediction"]))
+
+            # Label-only response
+            elif "predicted_label" in result:
+                label = str(result["predicted_label"]).strip().lower()
+
+                predicted_failure = label != "no failure"
+
+            else:
+                predicted_failure = False
+
+            # Failure type
+            failure_type = result.get("failure_type")
+
+            if not failure_type:
+                if "predicted_label" in result:
+                    failure_type = result["predicted_label"]
+                else:
+                    failure_type = (
+                        "Unknown"
+                        if predicted_failure
+                        else "No Failure"
+                    )
+
+        # --------------------------------------------------
+        # Plain number
+        # --------------------------------------------------
         else:
             predicted_failure = bool(int(str(result).strip()))
-            failure_type = 'No Failure' if not predicted_failure else 'Unknown'
+            failure_type = (
+                "Unknown" if predicted_failure else "No Failure"
+            )
+
     except (json.JSONDecodeError, ValueError):
-        # Last fallback: plain string "0" or "1"
+
         try:
             val = int(stripped)
+
             predicted_failure = bool(val)
-            failure_type = 'No Failure' if not predicted_failure else 'Unknown'
+            failure_type = (
+                "Unknown"
+                if predicted_failure
+                else "No Failure"
+            )
+
         except ValueError:
             raise ValueError(
                 f"Cannot parse SageMaker response: {response_body!r}"
             )
 
     return {
-        'predicted_failure': predicted_failure,
-        'failure_type': failure_type or 'No Failure',
+        "predicted_failure": predicted_failure,
+        "failure_type": failure_type,
     }
 
 
@@ -198,6 +266,7 @@ class PredictView(APIView):
         # ── Parse response ────────────────────────────────────────────────────
         try:
             parsed = parse_sagemaker_response(response_body)
+            result_json = json.loads(response_body)
         except ValueError as e:
             logger.error(str(e))
             return Response(
@@ -225,7 +294,7 @@ class PredictView(APIView):
             failure_type=failure_type,
             health_status=health_status,
             raw_input=dict(data),
-            raw_output={'raw': response_body, 'parsed': parsed},
+            raw_output={'raw': response_body,"sagemaker": json.loads(response_body), 'parsed': parsed},
             inference_time_ms=inference_time_ms,
         )
 
@@ -241,6 +310,8 @@ class PredictView(APIView):
             'predicted_failure': predicted_failure,
             'failure_type': failure_type,
             'health_status': health_status,
+            'confidence': result_json.get('confidence'),
+            'probabilities': result_json.get('probabilities'),
             'inference_time_ms': inference_time_ms,
             'message': (
                 f"⚠️ Failure Detected: {failure_type}"

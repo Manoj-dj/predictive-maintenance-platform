@@ -1,390 +1,480 @@
 /* =============================================================
-   operator.js — Operator Dashboard JS
-   All API calls go through api.js (window.API_BASE = 'http://127.0.0.1:8000/api')
+   OPERATOR.JS — Operator Dashboard Logic
+   Depends on: api.js (must be loaded FIRST)
+   All DOM IDs match operator.html v2
    ============================================================= */
-
 'use strict';
 
-// ── Auth guard ────────────────────────────────────────────────────────────────
-(async function init() {
-  // Pick up token passed via URL hash from login redirect
-  const hash = window.location.hash;
-  if (hash.startsWith('#t=')) {
-    const [acc, ref] = hash.slice(3).split('|');
-    window.pmAuth = { accessToken: decodeURIComponent(acc), refreshToken: decodeURIComponent(ref || '') };
-    history.replaceState(null, '', window.location.pathname);
-  }
+// ── Section titles (match data-section attrs in HTML) ──────────
+const OP_SECTIONS = {
+  predict:  'Run Prediction',
+  history:  'My History',
+  machines: 'Machine Status',
+  alerts:   'Alerts',
+};
 
-  if (!window.pmAuth?.accessToken) {
+// ── State ──────────────────────────────────────────────────────
+const _op = {
+  historyLoaded:  false,
+  machinesLoaded: false,
+  alertsLoaded:   false,
+};
+
+// ── Bootstrap ──────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  // 1. Restore session & auth guard
+  if (!window.PM?.auth?.accessToken) {
     window.location.href = '/';
     return;
   }
 
+  let profile;
   try {
-    const profile = await apiGet('/auth/profile/');
-    window.pmAuth.user = profile;
-    document.getElementById('user-name').textContent  = profile.first_name || profile.username;
-    document.getElementById('user-avatar').textContent = (profile.first_name?.[0] || profile.username[0]).toUpperCase();
-    if (profile.role === 'admin') {
-      document.getElementById('admin-link').style.display = 'flex';
-    }
+    profile = await apiGet('/auth/profile/');
+    window.PM.auth.user = profile;
+    saveSession();
   } catch (e) {
     window.location.href = '/';
     return;
   }
 
-  loadKPIs();
-  loadAlertBadge();
+  // 2. Populate sidebar user info
+  renderSidebarUser(profile);
+
+  // 3. Show admin panel link if user is admin
+  if (profile.role === 'admin') {
+    const wrap = document.getElementById('admin-link-wrap');
+    if (wrap) wrap.style.display = 'block';
+  }
+
+  // 4. Wire up chrome
   initTheme();
-  initSidebar();
-  initNav();
-  initLogout();
+  startLiveClock('live-clock');
+  initOpSidebar();
+  initOpNav();
+  initOpThemeToggle();
+  initOpLogout();
   initPredictForm();
-})();
 
-// ── Theme ─────────────────────────────────────────────────────────────────────
-function initTheme() {
-  const html = document.documentElement;
-  const stored = html.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
-  html.setAttribute('data-theme', stored);
-  const btn = document.querySelector('[data-theme-toggle]');
-  if (btn) btn.addEventListener('click', () => {
-    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    html.setAttribute('data-theme', next);
-    updateThemeIcon(btn, next);
-  });
-  if (btn) updateThemeIcon(btn, stored);
-}
-function updateThemeIcon(btn, theme) {
-  btn.innerHTML = theme === 'dark'
-    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
-    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
-}
+  // 5. Load initial data
+  loadOpKPIs();
+  loadAlertBadge();
+});
 
-// ── Sidebar ───────────────────────────────────────────────────────────────────
-function initSidebar() {
-  const sidebar = document.getElementById('sidebar');
-  document.getElementById('sidebar-toggle').addEventListener('click', () => {
-    sidebar.classList.add('open');
-    document.body.classList.add('sidebar-overlay-active');
-  });
-  document.getElementById('sidebar-close').addEventListener('click', closeSidebar);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSidebar(); });
-  document.body.addEventListener('click', e => {
-    if (document.body.classList.contains('sidebar-overlay-active') &&
-        !sidebar.contains(e.target) &&
-        e.target.id !== 'sidebar-toggle') closeSidebar();
+// ── Theme ──────────────────────────────────────────────────────
+function initOpThemeToggle() {
+  document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
+    toggleTheme();
   });
 }
-function closeSidebar() {
-  document.getElementById('sidebar').classList.remove('open');
-  document.body.classList.remove('sidebar-overlay-active');
+
+// ── Sidebar ────────────────────────────────────────────────────
+function initOpSidebar() {
+  const sidebar  = document.getElementById('sidebar');
+  const overlay  = document.getElementById('sidebar-overlay');
+  const openBtn  = document.getElementById('topbar-menu-btn');
+  const closeBtn = document.getElementById('sidebar-close-btn');
+
+  const open  = () => {
+    sidebar?.classList.add('open');
+    overlay?.classList.add('active');
+    document.body.style.overflow = 'hidden';
+  };
+  const close = () => {
+    sidebar?.classList.remove('open');
+    overlay?.classList.remove('active');
+    document.body.style.overflow = '';
+  };
+
+  openBtn?.addEventListener('click', open);
+  closeBtn?.addEventListener('click', close);
+  overlay?.addEventListener('click', close);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 }
 
-// ── Navigation ────────────────────────────────────────────────────────────────
-const SECTION_META = {
-  predict:  { title: 'Run Prediction',    load: null },
-  history:  { title: 'My Prediction History', load: loadHistory },
-  machines: { title: 'Machine Health Status', load: loadMachines },
-  alerts:   { title: 'Failure Alerts',    load: loadAlerts },
-};
+// ── Navigation ─────────────────────────────────────────────────
+function initOpNav() {
+  const navItems = document.querySelectorAll('.nav-item[data-section]');
 
-function initNav() {
-  document.querySelectorAll('.nav-item[data-section]').forEach(item => {
-    item.addEventListener('click', e => {
-      e.preventDefault();
-      switchSection(item.dataset.section);
-      if (window.innerWidth < 768) closeSidebar();
+  function switchTo(name) {
+    // Hide all panels
+    document.querySelectorAll('.section-panel').forEach(p => p.classList.add('hidden'));
+
+    // Show target panel
+    const panel = document.getElementById(`section-${name}`);
+    if (panel) panel.classList.remove('hidden');
+
+    // Update nav active state
+    navItems.forEach(item => item.classList.toggle('active', item.dataset.section === name));
+
+    // Update topbar title
+    const titleEl = document.getElementById('topbar-title');
+    if (titleEl) titleEl.textContent = OP_SECTIONS[name] || name;
+
+    // Close sidebar on mobile
+    if (window.innerWidth <= 1024) {
+      document.getElementById('sidebar')?.classList.remove('open');
+      document.getElementById('sidebar-overlay')?.classList.remove('active');
+      document.body.style.overflow = '';
+    }
+
+    // Lazy-load section data
+    if (name === 'history'  && !_op.historyLoaded)  { loadHistory();  _op.historyLoaded  = true; }
+    if (name === 'machines' && !_op.machinesLoaded) { loadMachines(); _op.machinesLoaded = true; }
+    if (name === 'alerts'   && !_op.alertsLoaded)   { loadAlerts();   _op.alertsLoaded   = true; }
+  }
+
+  navItems.forEach(item => {
+    item.addEventListener('click', e => { e.preventDefault(); switchTo(item.dataset.section); });
+    item.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTo(item.dataset.section); }
     });
   });
+
+  // Hash routing
+  const hash = location.hash.replace('#', '');
+  const initial = OP_SECTIONS[hash] ? hash : 'predict';
+  switchTo(initial);
+
+  // Wire refresh buttons (lazily - they exist when section is shown)
+  document.getElementById('refresh-history-btn')?.addEventListener('click', () => {
+    _op.historyLoaded = false; loadHistory(); _op.historyLoaded = true;
+  });
+  document.getElementById('refresh-machines-btn')?.addEventListener('click', () => {
+    _op.machinesLoaded = false; loadMachines(); _op.machinesLoaded = true;
+  });
+  document.getElementById('refresh-alerts-btn')?.addEventListener('click', () => {
+    _op.alertsLoaded = false; loadAlerts(); _op.alertsLoaded = true;
+  });
 }
 
-function switchSection(name) {
-  document.querySelectorAll('.section-panel').forEach(s => s.classList.add('hidden'));
-  const panel = document.getElementById(`section-${name}`);
-  if (panel) panel.classList.remove('hidden');
-  document.querySelectorAll('.nav-item[data-section]').forEach(n =>
-    n.classList.toggle('active', n.dataset.section === name));
-  const meta = SECTION_META[name];
-  document.getElementById('page-title').textContent = meta?.title || name;
-  if (meta?.load) meta.load();
-}
-
-// ── Logout ────────────────────────────────────────────────────────────────────
-function initLogout() {
-  document.getElementById('logout-btn').addEventListener('click', async () => {
-    try { await apiPost('/auth/logout/', { refresh: window.pmAuth?.refreshToken }); } catch (_) {}
-    window.pmAuth = {};
+// ── Logout ─────────────────────────────────────────────────────
+function initOpLogout() {
+  document.getElementById('logout-btn')?.addEventListener('click', async () => {
+    showToast('Signing out…', 'info', 1500);
+    await apiLogout();
     window.location.href = '/';
   });
 }
 
-// ── KPIs ──────────────────────────────────────────────────────────────────────
-async function loadKPIs() {
+// ── KPIs (operator stats) ──────────────────────────────────────
+async function loadOpKPIs() {
   try {
     const d = await apiGet('/dashboard/operator-stats/');
-    animateNumber('kpi-total',    d.total_predictions  ?? 0);
-    animateNumber('kpi-today',    d.today_predictions  ?? 0);
-    animateNumber('kpi-failures', d.total_failures     ?? 0);
-    document.getElementById('kpi-rate').textContent = (d.failure_rate_percent ?? 0) + '%';
-  } catch (e) { console.warn('KPIs:', e.message); }
+
+    const total   = d.total_predictions ?? 0;
+    const failures = d.total_failures   ?? 0;
+    const healthy = total - failures;
+    const rate    = d.failure_rate_percent ?? (total > 0 ? ((failures / total) * 100).toFixed(1) : 0);
+
+    // Animate counts
+    animateCount('op-stat-total',    total);
+    animateCount('op-stat-failures', failures);
+    animateCount('op-stat-healthy',  healthy);
+    setText('op-stat-rate', rate + '%');
+  } catch (e) {
+    console.warn('[Operator] KPI load failed:', e.message);
+  }
 }
 
-function animateNumber(id, target) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const dur = 600, start = performance.now();
-  const from = parseInt(el.textContent) || 0;
-  const raf = ts => {
-    const p = Math.min((ts - start) / dur, 1);
-    el.textContent = Math.round(from + (target - from) * easeOut(p)).toLocaleString();
-    if (p < 1) requestAnimationFrame(raf);
-  };
-  requestAnimationFrame(raf);
-}
-function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
-
-// ── Alert badge ───────────────────────────────────────────────────────────────
+// ── Alert badge (nav badge) ────────────────────────────────────
 async function loadAlertBadge() {
   try {
-    const data = await apiGet('/predictions/alerts/?limit=5');
-    const badge = document.getElementById('alert-count');
-    if (badge && data.length > 0) {
-      badge.textContent = data.length > 9 ? '9+' : data.length;
-      badge.style.display = 'inline-flex';
+    const data  = await apiGet('/predictions/alerts/?limit=10');
+    const count = Array.isArray(data) ? data.length : 0;
+    const badge = document.getElementById('alerts-badge');
+    if (badge && count > 0) {
+      badge.textContent = count > 9 ? '9+' : count;
+      badge.classList.remove('hidden');
     }
-  } catch (_) {}
+  } catch (_) { /* non-critical */ }
 }
 
-// ── Prediction form ───────────────────────────────────────────────────────────
+// ── Prediction form ────────────────────────────────────────────
 function initPredictForm() {
-  const form  = document.getElementById('predict-form');
-  const btn   = document.getElementById('predict-btn');
-  const errEl = document.getElementById('predict-error');
+  const form    = document.getElementById('predict-form');
+  const submitBtn = document.getElementById('predict-submit-btn');
+  const errEl   = document.getElementById('predict-error');
   if (!form) return;
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    errEl.style.display = 'none';
+    if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
 
-    const payload = buildPayload();
-    const missing = validatePayload(payload);
-    if (missing) { showError(errEl, missing); return; }
+    const payload = buildPredictPayload();
+    const validationErr = validatePredictPayload(payload);
+    if (validationErr) {
+      showPredictError(errEl, validationErr);
+      return;
+    }
 
-    setLoading(btn, true);
+    setBtnLoading(submitBtn, true);
     try {
       const result = await apiPost('/predictions/predict/', payload);
-      renderResult(result);
-      loadKPIs();
+      renderPredictResult(result);
+      // Refresh KPIs and badge after new prediction
+      loadOpKPIs();
       loadAlertBadge();
+      // Invalidate history cache so next visit reloads
+      _op.historyLoaded = false;
     } catch (err) {
-      showError(errEl, err.message || 'Prediction failed — check server connection.');
+      showPredictError(errEl, err.message || 'Prediction failed — check server connection.');
     } finally {
-      setLoading(btn, false);
+      setBtnLoading(submitBtn, false);
     }
   });
 }
 
-function buildPayload() {
+function buildPredictPayload() {
   return {
-    machine_id:          (document.getElementById('machine_id')?.value.trim() || 'M-001'),
-    machine_type:        document.getElementById('machine_type')?.value,
-    air_temperature:     parseFloat(document.getElementById('air_temperature')?.value),
-    process_temperature: parseFloat(document.getElementById('process_temperature')?.value),
-    rotational_speed:    parseInt(document.getElementById('rotational_speed')?.value),
-    torque:              parseFloat(document.getElementById('torque')?.value),
-    tool_wear:           parseInt(document.getElementById('tool_wear')?.value),
+    machine_id:          document.getElementById('machine-id-input')?.value.trim() || 'M001',
+    machine_type:        document.getElementById('machine-type-input')?.value,
+    air_temperature:     parseFloat(document.getElementById('air-temp-input')?.value),
+    process_temperature: parseFloat(document.getElementById('process-temp-input')?.value),
+    rotational_speed:    parseInt(document.getElementById('rot-speed-input')?.value, 10),
+    torque:              parseFloat(document.getElementById('torque-input')?.value),
+    tool_wear:           parseInt(document.getElementById('tool-wear-input')?.value, 10),
   };
 }
 
-function validatePayload(p) {
+function validatePredictPayload(p) {
   if (!p.machine_type)               return 'Please select a machine type.';
-  if (isNaN(p.air_temperature))      return 'Air temperature is required.';
-  if (isNaN(p.process_temperature))  return 'Process temperature is required.';
-  if (isNaN(p.rotational_speed))     return 'Rotational speed is required.';
-  if (isNaN(p.torque))               return 'Torque is required.';
-  if (isNaN(p.tool_wear))            return 'Tool wear is required.';
+  if (!p.machine_id)                 return 'Machine ID is required.';
+  if (isNaN(p.air_temperature))      return 'Air temperature is required (numeric).';
+  if (isNaN(p.process_temperature))  return 'Process temperature is required (numeric).';
+  if (isNaN(p.rotational_speed))     return 'Rotational speed is required (numeric).';
+  if (isNaN(p.torque))               return 'Torque is required (numeric).';
+  if (isNaN(p.tool_wear))            return 'Tool wear is required (numeric).';
   return null;
 }
 
-function setLoading(btn, loading) {
+function setBtnLoading(btn, loading) {
+  if (!btn) return;
   btn.disabled = loading;
   btn.innerHTML = loading
-    ? '<svg class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Running…'
-    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg> Run Prediction';
+    ? `<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Running…`
+    : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg> Run Prediction`;
 }
 
-function showError(el, msg) {
+function showPredictError(el, msg) {
+  if (!el) return;
   el.textContent = msg;
-  el.style.display = 'block';
+  el.classList.remove('hidden');
 }
 
-function renderResult(r) {
-  document.getElementById('result-empty').style.display = 'none';
-  const card = document.getElementById('result-card');
-  card.style.display = 'flex';
+function renderPredictResult(r) {
+  // Hide empty state, show result
+  const emptyEl  = document.getElementById('result-empty');
+  const outputEl = document.getElementById('result-output');
+  if (emptyEl)  emptyEl.classList.add('hidden');
+  if (outputEl) outputEl.classList.remove('hidden');
+
   const isFailure = r.predicted_failure;
-  card.className = 'result-card result-' + (isFailure ? 'failure' : 'healthy');
 
-  document.getElementById('result-icon').innerHTML = isFailure
-    ? '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
-    : '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
+  // Banner
+  const banner = document.getElementById('result-banner');
+  if (banner) {
+    banner.className = `result-status-banner ${isFailure ? 'failure' : 'healthy'}`;
+  }
 
-  document.getElementById('result-status-text').textContent = isFailure ? 'Failure Detected' : 'Operating Normally';
-  document.getElementById('result-failure-type').textContent = r.failure_type || '—';
-  document.getElementById('result-machine-id').textContent  = r.machine_id;
-  document.getElementById('result-health').textContent      = (r.health_status || '').replace(/_/g, ' ');
-  document.getElementById('result-inference').textContent   = (r.inference_time_ms ?? '—') + ' ms';
-  document.getElementById('result-confidence').textContent  = r.confidence_score != null ? (r.confidence_score * 100).toFixed(1) + '%' : '—';
+  // Icon
+  const iconEl = document.getElementById('result-icon');
+  if (iconEl) {
+    iconEl.innerHTML = isFailure
+      ? `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`
+      : `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
+  }
 
-  // entrance animation
-  card.style.opacity = '0';
-  card.style.transform = 'translateY(8px)';
-  requestAnimationFrame(() => {
-    card.style.transition = 'opacity 280ms ease, transform 280ms ease';
-    card.style.opacity = '1';
-    card.style.transform = 'translateY(0)';
-  });
+  // Labels
+  setText('result-label',        isFailure ? '⚠ Failure Detected' : '✓ Machine Healthy');
+  setText('result-failure-type', isFailure ? `Type: ${r.failure_type || 'Unknown'}` : 'No failure mode identified');
+
+  // Metrics
+  const healthStr  = (r.health_status || '—').replace(/_/g, ' ');
+  const probStr    = r.confidence_score != null ? (r.confidence_score * 100).toFixed(1) + '%' : '—';
+  const failureStr = r.failure_type || '—';
+  const wearStr    = r.tool_wear != null ? r.tool_wear + ' min' : '—';
+
+  setText('res-health',       healthStr);
+  setText('res-probability',  probStr);
+  setText('res-failure-type', failureStr);
+  setText('res-tool-wear',    wearStr);
+
+  // Recommendation
+  const recEl = document.getElementById('result-recommendation');
+  if (recEl) {
+    if (isFailure) {
+      recEl.innerHTML = `<div class="recommendation recommendation--danger">⚠ Immediate action required. Schedule maintenance for machine <strong>${esc(r.machine_id)}</strong>. Failure type: <strong>${esc(r.failure_type)}</strong>.</div>`;
+    } else {
+      recEl.innerHTML = `<div class="recommendation recommendation--ok">✓ Machine <strong>${esc(r.machine_id)}</strong> is operating within safe parameters. Continue monitoring.</div>`;
+    }
+  }
+
+  // Entrance animation
+  if (outputEl) {
+    outputEl.style.opacity = '0';
+    outputEl.style.transform = 'translateY(10px)';
+    requestAnimationFrame(() => {
+      outputEl.style.transition = 'opacity 280ms ease, transform 280ms ease';
+      outputEl.style.opacity = '1';
+      outputEl.style.transform = 'translateY(0)';
+    });
+  }
+
+  // Show toast
+  showToast(
+    isFailure ? `⚠ Failure detected on ${r.machine_id}` : `✓ ${r.machine_id} is healthy`,
+    isFailure ? 'error' : 'success'
+  );
 }
 
-// ── History ───────────────────────────────────────────────────────────────────
+// ── History ────────────────────────────────────────────────────
 async function loadHistory() {
   const tbody = document.getElementById('history-tbody');
-  const empty = document.getElementById('history-empty');
-  tbody.innerHTML = skeletonRows(7, 7);
-  if (empty) empty.style.display = 'none';
+  if (!tbody) return;
+  tbody.innerHTML = skeletonRows(8, 8);
 
   try {
-    const data = await apiGet('/predictions/history/?limit=50');
-    if (!data.length) {
-      tbody.innerHTML = '';
-      if (empty) empty.style.display = 'flex';
+    const data = await apiGet('/predictions/history/?limit=100');
+    const rows = Array.isArray(data) ? data : data.results || [];
+
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="table-empty">
+        No predictions yet. Run a prediction on the <em>Run Prediction</em> tab.
+      </td></tr>`;
       return;
     }
-    tbody.innerHTML = data.map(row => `
+
+    tbody.innerHTML = rows.map(row => `
       <tr>
-        <td><strong>${esc(row.machine_id)}</strong></td>
-        <td>${esc(row.machine_type)}</td>
-        <td class="num">${row.tool_wear ?? '—'} min</td>
+        <td><strong>${esc(row.machine_id ?? '—')}</strong></td>
+        <td>${esc(row.machine_type ?? '—')}</td>
         <td>${failureBadge(row.predicted_failure)}</td>
         <td>${esc(row.failure_type || '—')}</td>
         <td>${healthBadge(row.health_status)}</td>
-        <td class="text-muted small">${formatDate(row.created_at)}</td>
+        <td class="font-mono">${row.tool_wear != null ? row.tool_wear + ' min' : '—'}</td>
+        <td class="font-mono">${row.torque != null ? row.torque + ' Nm' : '—'}</td>
+        <td class="text-muted">${fmtDate(row.created_at)}</td>
       </tr>
     `).join('');
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="table-error">Could not load history — ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="table-empty table-error">Failed to load history — ${esc(e.message)}</td></tr>`;
   }
 }
 
-document.getElementById('refresh-history')?.addEventListener('click', loadHistory);
-
-// ── Machines ──────────────────────────────────────────────────────────────────
+// ── Machines ───────────────────────────────────────────────────
 async function loadMachines() {
   const grid = document.getElementById('machine-grid');
-  grid.innerHTML = '<div class="skeleton-card"></div>'.repeat(4);
+  if (!grid) return;
+  grid.innerHTML = skeletonMachineCards(6);
 
   try {
     const data = await apiGet('/machines/status/');
-    if (!data.length) {
-      grid.innerHTML = '<div class="empty-grid-msg">No machines registered yet.</div>';
+    const machines = Array.isArray(data) ? data : data.results || [];
+
+    if (!machines.length) {
+      grid.innerHTML = `
+        <div style="grid-column:1/-1;text-align:center;padding:var(--space-12) var(--space-4);color:var(--color-text-faint);">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="margin:0 auto var(--space-3);display:block"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+          No machines registered yet.
+        </div>`;
       return;
     }
-    grid.innerHTML = data.map(m => `
-      <article class="machine-card machine-${esc(m.current_health_status)}" tabindex="0">
-        <div class="machine-card-header">
-          <span class="machine-id">${esc(m.machine_id)}</span>
-          <span class="health-dot health-dot-${esc(m.current_health_status)}" title="${esc(m.current_health_status.replace(/_/g,' '))}"></span>
-        </div>
-        <div class="machine-name">${esc(m.name)}</div>
-        <div class="machine-meta">${esc(m.machine_type)} type · ${esc(m.location)}</div>
-        <div class="machine-status-label">${esc(m.current_health_status.replace(/_/g,' '))}</div>
-        <div class="machine-last">${m.last_prediction_at ? 'Last: ' + formatDate(m.last_prediction_at) : 'No checks yet'}</div>
-        <div class="machine-footer">
-          <span class="text-muted small">${esc(m.failure_count ?? 0)} failures logged</span>
-        </div>
-      </article>
-    `).join('');
+
+    grid.innerHTML = machines.map(m => {
+      const health = m.current_health_status ?? m.health_status ?? 'offline';
+      const lastCheck = m.last_prediction_at || m.last_prediction_time;
+      return `
+        <article class="machine-card ${esc(health)}" tabindex="0" role="article">
+          <div class="machine-card-top">
+            <div>
+              <div class="machine-id-label">${esc(m.machine_id ?? '—')}</div>
+              <div class="machine-name">${esc(m.name ?? m.machine_name ?? '—')}</div>
+            </div>
+            ${healthBadge(health)}
+          </div>
+          <div class="machine-meta-row">
+            <span class="machine-meta-item">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/></svg>
+              ${esc(m.machine_type ?? '—')} type
+            </span>
+            <span class="machine-meta-item">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              ${esc(m.location ?? '—')}
+            </span>
+            <span class="machine-meta-item">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              ${m.failure_count ?? 0} failures
+            </span>
+          </div>
+          <div class="machine-last-check">
+            ${lastCheck ? 'Last check: ' + fmtDate(lastCheck) : 'No checks recorded yet'}
+          </div>
+        </article>
+      `;
+    }).join('');
   } catch (e) {
-    grid.innerHTML = `<div class="table-error">Failed to load machines — ${esc(e.message)}</div>`;
+    grid.innerHTML = `<div style="grid-column:1/-1" class="table-error">Failed to load machines — ${esc(e.message)}</div>`;
   }
 }
 
-document.getElementById('refresh-machines')?.addEventListener('click', loadMachines);
-
-// ── Alerts ────────────────────────────────────────────────────────────────────
+// ── Alerts ─────────────────────────────────────────────────────
 async function loadAlerts() {
-  const list  = document.getElementById('alerts-list');
-  const empty = document.getElementById('alerts-empty');
-  list.innerHTML = '<div class="table-empty">Loading alerts…</div>';
-  if (empty) empty.style.display = 'none';
+  const feed = document.getElementById('alerts-feed');
+  if (!feed) return;
+  feed.innerHTML = `<div class="table-empty" style="padding:var(--space-8)">Loading alerts…</div>`;
 
   try {
-    const data = await apiGet('/predictions/alerts/?limit=20');
-    if (!data.length) {
-      list.innerHTML = '';
-      if (empty) empty.style.display = 'flex';
+    const data   = await apiGet('/predictions/alerts/?limit=25');
+    const alerts = Array.isArray(data) ? data : [];
+
+    if (!alerts.length) {
+      feed.innerHTML = `
+        <div class="table-empty" style="padding:var(--space-12) var(--space-4)">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="color:var(--color-success);margin:0 auto var(--space-3);display:block"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <strong style="display:block;margin-bottom:4px;color:var(--color-text-muted)">All Clear</strong>
+          No recent failure alerts — machines are operating normally.
+        </div>`;
       return;
     }
-    list.innerHTML = data.map(a => `
-      <div class="alert-item alert-${esc(a.health_status)}">
-        <div class="alert-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+
+    feed.innerHTML = alerts.map(a => `
+      <div class="alert-item">
+        <div class="alert-item-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
             <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
         </div>
-        <div class="alert-body">
-          <div class="alert-title">${esc(a.failure_type)} — <strong>${esc(a.machine_id)}</strong></div>
-          <div class="alert-meta">Logged by <strong>${esc(a.username)}</strong> · ${formatDate(a.created_at)}</div>
-          <div class="alert-readings">
-            Air: ${a.air_temperature}K · Process: ${a.process_temperature}K ·
-            RPM: ${a.rotational_speed} · Torque: ${a.torque}Nm · Wear: ${a.tool_wear}min
+        <div class="alert-item-body">
+          <div class="alert-item-title">
+            <strong>${esc(a.machine_id ?? '—')}</strong> — ${esc(a.failure_type || 'Failure detected')}
+          </div>
+          <div class="alert-item-meta">
+            By ${esc(a.username ?? '—')} · ${fmtDate(a.created_at)}
+            ${a.air_temperature != null ? ` · Air: ${a.air_temperature}K` : ''}
+            ${a.rotational_speed != null ? ` · RPM: ${a.rotational_speed}` : ''}
+            ${a.tool_wear != null ? ` · Wear: ${a.tool_wear}min` : ''}
           </div>
         </div>
-        <div class="alert-right">
-          ${healthBadge(a.health_status)}
-          <div class="alert-confidence small text-muted">${a.confidence_score != null ? (a.confidence_score * 100).toFixed(0) + '% conf.' : ''}</div>
-        </div>
+        <div class="alert-item-badge">${healthBadge(a.health_status)}</div>
       </div>
     `).join('');
   } catch (e) {
-    list.innerHTML = `<div class="table-error">Failed to load alerts — ${esc(e.message)}</div>`;
+    feed.innerHTML = `<div class="table-empty table-error">Failed to load alerts — ${esc(e.message)}</div>`;
   }
 }
 
-document.getElementById('refresh-alerts')?.addEventListener('click', loadAlerts);
+// ── Utility helpers ────────────────────────────────────────────
+function setText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
 function esc(str) {
-  return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-function formatDate(iso) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
-
-function failureBadge(val) {
-  return val
-    ? '<span class="badge badge-danger">Yes</span>'
-    : '<span class="badge badge-success">No</span>';
-}
-
-function healthBadge(status) {
-  const cls = {
-    healthy: 'badge-success', at_risk: 'badge-warning',
-    critical: 'badge-danger', offline: 'badge-muted',
-  };
-  return `<span class="badge ${cls[status] || 'badge-muted'}">${esc((status || '').replace(/_/g,' '))}</span>`;
-}
-
-function skeletonRows(rows, cols) {
-  return Array.from({ length: rows }, () =>
-    `<tr>${Array.from({ length: cols }, () =>
-      `<td><div class="skeleton skeleton-text"></div></td>`).join('')}</tr>`
-  ).join('');
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
