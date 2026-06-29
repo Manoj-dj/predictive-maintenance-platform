@@ -19,6 +19,34 @@ The system models five distinct failure modes — Power Failure, Tool Wear Failu
 
 ---
 
+## Problem Statement
+
+Unexpected machine failures lead to production downtime, maintenance costs, and operational losses in manufacturing environments. Traditional maintenance strategies either repair equipment only after failure or replace components on fixed schedules, often resulting in unnecessary maintenance or unexpected breakdowns.
+
+Predictive Maintenance uses machine learning to analyse machine sensor readings and estimate the probability of future failures before they occur, enabling proactive maintenance planning and reducing downtime.
+
+This project demonstrates an end-to-end predictive maintenance platform that combines machine learning, AWS MLOps, cloud deployment, and a secure full-stack web application into a single production-inspired system.
+
+---
+
+## Project Objectives
+
+This project was designed to demonstrate an end-to-end production-inspired machine learning workflow rather than only training a predictive model.
+
+The primary objectives are:
+
+- Train an XGBoost multiclass predictive maintenance model.
+- Deploy the model as an Amazon SageMaker Real-Time Endpoint.
+- Automate the ML lifecycle using SageMaker Pipelines.
+- Compare newly trained models against the currently deployed production model before deployment.
+- Version production models using SageMaker Model Registry.
+- Automate deployment using AWS Lambda after manual approval.
+- Automatically retrain the pipeline whenever new training data is uploaded to Amazon S3.
+- Monitor pipeline execution, deployments, and predictions using CloudWatch and Data Capture.
+- Provide role-based dashboards for operators and administrators using Django REST Framework.
+
+---
+
 ## Features
 
 | Area | Capability |
@@ -263,6 +291,111 @@ User submits sensor data
 
 ---
 
+## Overall System Architecture
+
+The following diagram illustrates the complete end-to-end architecture of the platform, including the frontend application, Django backend, AWS MLOps lifecycle, automated deployment workflow, real-time inference flow, monitoring components, and cloud infrastructure.
+
+![Predictive Maintenance Platform Architecture](./Architecture-Diagram.png)
+
+---
+
+## AWS MLOps Lifecycle
+
+Unlike traditional machine learning projects that stop after model training, this project implements a complete MLOps lifecycle covering data preprocessing, automated training, model evaluation, model versioning, deployment, monitoring, and continuous retraining.
+
+The AWS workflow consists of three major components:
+
+- Model Training & Deployment Pipeline
+- Real-Time Inference Pipeline
+- Monitoring & Continuous Retraining
+
+### Model Training Pipeline
+
+The SageMaker Pipeline executes the following stages:
+
+1. **Data Preprocessing**
+   - Cleans the AI4I Predictive Maintenance dataset.
+   - Performs feature engineering and dataset splitting.
+   - Stores processed datasets in Amazon S3.
+
+2. **Model Training**
+   - Trains an XGBoost multiclass classifier using SageMaker Training Jobs.
+   - Stores trained model artifacts in Amazon S3.
+
+3. **Model Evaluation**
+   - Evaluates the newly trained model using the test dataset.
+   - Computes metrics including AUC, F2 Score, F1 Score, Accuracy, Precision, Recall, and Confusion Matrix.
+   - Writes all evaluation metrics to `evaluation.json`.
+
+4. **Champion vs Challenger Validation**
+   - Retrieves the currently approved production model from SageMaker Model Registry.
+   - Compares the new model against the deployed model.
+   - Deployment is approved only if:
+     - AUC does not decrease.
+     - F2 Score improves.
+
+5. **Conditional Registration**
+   - If the quality gate passes, the model is automatically registered as a new version in SageMaker Model Registry.
+   - If the comparison fails, the pipeline ends without registering or deploying the model.
+
+6. **Manual Approval**
+   - A reviewer manually approves the registered model before production deployment.
+
+7. **Automatic Deployment**
+   - After approval, EventBridge triggers AWS Lambda.
+   - Lambda automatically deploys the approved model to the SageMaker Real-Time Endpoint.
+
+---
+
+## Continuous Retraining
+
+The project also demonstrates automated retraining.
+
+Whenever a new dataset is uploaded to the configured Amazon S3 location:
+
+```text
+Amazon S3
+      ↓
+Amazon EventBridge
+      ↓
+AWS Lambda
+      ↓
+SageMaker Pipeline
+      ↓
+Train New Model
+      ↓
+Compare With Current Production Model
+      ↓
+Conditional Deployment
+```
+
+This enables continuous improvement of the deployed model whenever new training data becomes available.
+
+---
+
+## Real-Time Inference Workflow
+
+The training pipeline is completely independent from real-time inference.
+
+During prediction:
+
+1. An operator submits machine sensor values through the dashboard.
+2. Django REST Framework validates the request.
+3. boto3 invokes the Amazon SageMaker Real-Time Endpoint.
+4. SageMaker returns the prediction result.
+5. Django calculates the machine health status.
+6. The prediction is stored in the database.
+7. The dashboard updates with the latest prediction, alerts, KPIs, and machine health.
+
+Inference requests return:
+
+- Failure Type
+- Confidence Score
+- Class Probabilities
+- Inference Latency
+
+---
+
 ## Backend Workflow
 
 Django receives every request through `config/urls.py`, which routes API calls under `/api/` to the four app-level URL modules, and serves the three HTML shells (`/`, `/operator/`, `/admin-panel/`) as plain Django template renders.
@@ -429,6 +562,28 @@ All four apps log to both the console and `logs/app.log` using a shared formatte
 
 ---
 
+## Monitoring & Observability
+
+The platform includes multiple monitoring mechanisms across the AWS infrastructure.
+
+**Amazon CloudWatch**
+
+- SageMaker Endpoint Logs
+- Pipeline Execution Logs
+- Lambda Logs
+- System Metrics
+- Endpoint Latency
+
+**SageMaker Data Capture**
+
+Every prediction request is automatically captured and stored in Amazon S3, enabling future model monitoring and analysis.
+
+**Amazon SNS**
+
+If automated pipeline execution fails, Amazon SNS sends notifications to engineers for faster troubleshooting.
+
+---
+
 ## Local Setup
 
 ```bash
@@ -480,6 +635,29 @@ Open `http://127.0.0.1:8000/` to access the login page.
 | `AWS_REGION` | AWS region (default: `ap-south-1`) |
 | `SAGEMAKER_ENDPOINT_NAME` | Name of the deployed SageMaker endpoint |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated allowed CORS origins |
+
+---
+
+## Industry Perspective
+
+This project is intentionally designed as a production-inspired architecture.
+
+In large industrial deployments, physical machines typically stream sensor data through services such as AWS IoT Core, Amazon Kinesis, or Apache Kafka before reaching machine learning inference services.
+
+For demonstration purposes, this project uses Django REST Framework as the application layer responsible for authentication, authorization, dashboard management, prediction orchestration, and communication with the SageMaker endpoint.
+
+The deployed SageMaker endpoint and AWS MLOps pipeline remain completely independent of the web application, allowing the backend to be replaced by an IoT streaming architecture without changing the machine learning deployment pipeline.
+
+This architecture demonstrates many enterprise MLOps practices including:
+
+- Automated model training
+- Model evaluation
+- Champion vs Challenger validation
+- Model Registry
+- Manual approval workflow
+- Automated deployment
+- Continuous retraining
+- Monitoring and logging
 
 ---
 

@@ -22,18 +22,21 @@ from accounts.permissions import IsOperatorOrAdmin, IsAdminRole
 logger = logging.getLogger('predictions')
 
 
+# Create the SageMaker Runtime client once when Django starts.
+# boto3 clients are thread-safe and maintain an HTTP connection pool.
+_SAGEMAKER_CLIENT = boto3.client(
+    "sagemaker-runtime",
+    region_name=settings.AWS_REGION,
+    aws_access_key_id=settings.AWS_ACCESS_KEY_ID or None,
+    aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY or None,
+)
+
+
 def get_sagemaker_client():
     """
-    Creates boto3 SageMaker runtime client.
-    Uses AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from .env via settings.
-    If keys are empty strings, boto3 falls back to instance role (EC2/ECS).
+    Return the shared SageMaker Runtime client.
     """
-    return boto3.client(
-        'sagemaker-runtime',
-        region_name=settings.AWS_REGION,
-        aws_access_key_id=settings.AWS_ACCESS_KEY_ID or None,
-        aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY or None,
-    )
+    return _SAGEMAKER_CLIENT
 
 
 def determine_health_status(predicted_failure: bool, failure_type: str, tool_wear: int) -> str:
@@ -217,7 +220,7 @@ class PredictView(APIView):
         # ── SageMaker invocation ──────────────────────────────────────────────
         try:
             client = get_sagemaker_client()
-            start_time = time.time()
+            start_time = time.perf_counter()
 
             response = client.invoke_endpoint(
                 EndpointName=settings.SAGEMAKER_ENDPOINT_NAME,
@@ -225,7 +228,7 @@ class PredictView(APIView):
                 Body=csv_payload,
             )
 
-            inference_time_ms = int((time.time() - start_time) * 1000)
+            inference_time_ms = int((time.perf_counter() - start_time) * 1000)
             response_body = response['Body'].read().decode('utf-8')
 
             logger.info(
