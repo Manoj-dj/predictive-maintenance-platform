@@ -280,16 +280,16 @@
                   <div class="result-metric-value" id="res-health">—</div>
                 </div>
                 <div class="result-metric">
-                  <div class="result-metric-label">Failure Probability</div>
+                  <div class="result-metric-label" id="res-prob-label">FAILURE PROBABILITY</div>
                   <div class="result-metric-value" id="res-probability">—</div>
                 </div>
                 <div class="result-metric">
-                  <div class="result-metric-label">Failure Type</div>
+                  <div class="result-metric-label">FAILURE TYPE</div>
                   <div class="result-metric-value" id="res-failure-type">—</div>
                 </div>
                 <div class="result-metric">
-                  <div class="result-metric-label">Tool Wear</div>
-                  <div class="result-metric-value" id="res-tool-wear">—</div>
+                  <div class="result-metric-label">INFERENCE LATENCY</div>
+                  <div class="result-metric-value font-mono" id="res-latency">—</div>
                 </div>
               </div>
 
@@ -330,11 +330,12 @@
                   <th>Health</th>
                   <th>Tool Wear</th>
                   <th>Torque</th>
+                  <th>Inference</th>
                   <th>Date</th>
                 </tr>
               </thead>
               <tbody id="history-tbody">
-                <tr><td colspan="8" class="table-empty">Loading history…</td></tr>
+                <tr><td colspan="9" class="table-empty">Loading history…</td></tr>
               </tbody>
             </table>
           </div>

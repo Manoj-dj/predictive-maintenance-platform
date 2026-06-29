@@ -271,13 +271,11 @@ function renderPredictResult(r) {
 
   const isFailure = r.predicted_failure;
 
-  // Banner
+  // ── Banner ──────────────────────────────────────────────────
   const banner = document.getElementById('result-banner');
-  if (banner) {
-    banner.className = `result-status-banner ${isFailure ? 'failure' : 'healthy'}`;
-  }
+  if (banner) banner.className = `result-status-banner ${isFailure ? 'failure' : 'healthy'}`;
 
-  // Icon
+  // ── Icon ────────────────────────────────────────────────────
   const iconEl = document.getElementById('result-icon');
   if (iconEl) {
     iconEl.innerHTML = isFailure
@@ -285,43 +283,86 @@ function renderPredictResult(r) {
       : `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
   }
 
-  // Labels
-  setText('result-label',        isFailure ? '⚠ Failure Detected' : '✓ Machine Healthy');
-  setText('result-failure-type', isFailure ? `Type: ${r.failure_type || 'Unknown'}` : 'No failure mode identified');
+  // ── Banner labels ───────────────────────────────────────────
+  setText('result-label',
+    isFailure ? '⚠ Failure Detected' : '✓ Machine Healthy');
+  setText('result-failure-type',
+    isFailure ? `Failure Type: ${r.failure_type || 'Unknown'}` : 'Operating within normal parameters');
 
-  // Metrics
-  const healthStr  = (r.health_status || '—').replace(/_/g, ' ');
-  const probStr    = r.confidence_score != null ? (r.confidence_score * 100).toFixed(1) + '%' : '—';
+  // ── Health status — UPPERCASE, replace underscores ──────────
+  const rawHealth  = (r.health_status || '').replace(/_/g, ' ');
+  const healthStr  = rawHealth.toUpperCase() || '—';
+
+  // ── Confidence / failure probability ────────────────────────
+  // Backend returns confidence as 0–1 float (e.g. 0.7406)
+  let confidenceStr = '—';
+  if (r.confidence != null) {
+    confidenceStr = (r.confidence * 100).toFixed(2) + '%';
+  }
+
+  // ── Failure type display ─────────────────────────────────────
   const failureStr = r.failure_type || '—';
-  const wearStr    = r.tool_wear != null ? r.tool_wear + ' min' : '—';
 
+  // ── Inference latency (replaces Tool Wear) ───────────────────
+  const latencyStr = r.inference_time_ms != null ? r.inference_time_ms + ' ms' : '—';
+
+  // ── Update metric card labels depending on failure state ─────
+  // Label for card 2: "Failure Probability" if failure, else "Prediction Confidence"
+  const probLabelEl = document.getElementById('res-prob-label');
+  if (probLabelEl) {
+    probLabelEl.textContent = isFailure ? 'FAILURE PROBABILITY' : 'PREDICTION CONFIDENCE';
+  }
+
+  // Update metric values
   setText('res-health',       healthStr);
-  setText('res-probability',  probStr);
+  setText('res-probability',  confidenceStr);
   setText('res-failure-type', failureStr);
-  setText('res-tool-wear',    wearStr);
+  setText('res-latency',      latencyStr);
 
-  // Recommendation
+  // Apply color to probability value
+  const probEl = document.getElementById('res-probability');
+  if (probEl) {
+    probEl.className = 'result-metric-value ' + (isFailure ? 'text-danger' : 'text-success');
+  }
+
+  // ── Structured recommendation block ──────────────────────────
   const recEl = document.getElementById('result-recommendation');
   if (recEl) {
     if (isFailure) {
-      recEl.innerHTML = `<div class="recommendation recommendation--danger">⚠ Immediate action required. Schedule maintenance for machine <strong>${esc(r.machine_id)}</strong>. Failure type: <strong>${esc(r.failure_type)}</strong>.</div>`;
+      recEl.innerHTML = `
+        <div class="recommendation recommendation--danger">
+          <div class="rec-headline">⚠ Immediate action recommended</div>
+          <div class="rec-grid">
+            <div class="rec-row"><span class="rec-key">Failure Type</span><span class="rec-val">${esc(r.failure_type || 'Unknown')}</span></div>
+            <div class="rec-row"><span class="rec-key">Confidence</span><span class="rec-val">${confidenceStr}</span></div>
+            <div class="rec-row"><span class="rec-key">Machine</span><span class="rec-val">${esc(r.machine_id || '—')}</span></div>
+          </div>
+        </div>`;
     } else {
-      recEl.innerHTML = `<div class="recommendation recommendation--ok">✓ Machine <strong>${esc(r.machine_id)}</strong> is operating within safe parameters. Continue monitoring.</div>`;
+      recEl.innerHTML = `
+        <div class="recommendation recommendation--ok">
+          <div class="rec-headline">✓ Machine operating normally</div>
+          <div class="rec-grid">
+            <div class="rec-row"><span class="rec-key">Prediction Confidence</span><span class="rec-val">${confidenceStr}</span></div>
+            <div class="rec-row"><span class="rec-key">Machine</span><span class="rec-val">${esc(r.machine_id || '—')}</span></div>
+          </div>
+          <div class="rec-note">Continue routine monitoring.</div>
+        </div>`;
     }
   }
 
-  // Entrance animation
+  // ── Entrance animation ───────────────────────────────────────
   if (outputEl) {
     outputEl.style.opacity = '0';
     outputEl.style.transform = 'translateY(10px)';
     requestAnimationFrame(() => {
-      outputEl.style.transition = 'opacity 280ms ease, transform 280ms ease';
+      outputEl.style.transition = 'opacity 300ms ease, transform 300ms ease';
       outputEl.style.opacity = '1';
       outputEl.style.transform = 'translateY(0)';
     });
   }
 
-  // Show toast
+  // ── Toast ────────────────────────────────────────────────────
   showToast(
     isFailure ? `⚠ Failure detected on ${r.machine_id}` : `✓ ${r.machine_id} is healthy`,
     isFailure ? 'error' : 'success'
@@ -332,33 +373,39 @@ function renderPredictResult(r) {
 async function loadHistory() {
   const tbody = document.getElementById('history-tbody');
   if (!tbody) return;
-  tbody.innerHTML = skeletonRows(8, 8);
+  tbody.innerHTML = skeletonRows(8, 9);
 
   try {
     const data = await apiGet('/predictions/history/?limit=100');
     const rows = Array.isArray(data) ? data : data.results || [];
 
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="table-empty">
+      tbody.innerHTML = `<tr><td colspan="9" class="table-empty">
         No predictions yet. Run a prediction on the <em>Run Prediction</em> tab.
       </td></tr>`;
       return;
     }
 
-    tbody.innerHTML = rows.map(row => `
-      <tr>
-        <td><strong>${esc(row.machine_id ?? '—')}</strong></td>
-        <td>${esc(row.machine_type ?? '—')}</td>
-        <td>${failureBadge(row.predicted_failure)}</td>
-        <td>${esc(row.failure_type || '—')}</td>
-        <td>${healthBadge(row.health_status)}</td>
-        <td class="font-mono">${row.tool_wear != null ? row.tool_wear + ' min' : '—'}</td>
-        <td class="font-mono">${row.torque != null ? row.torque + ' Nm' : '—'}</td>
-        <td class="text-muted">${fmtDate(row.created_at)}</td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = rows.map(row => {
+      // inference_time_ms IS in the serializer — display it
+      const latency = row.inference_time_ms != null && row.inference_time_ms > 0
+        ? `${row.inference_time_ms} ms` : '—';
+
+      return `
+        <tr>
+          <td><strong>${esc(row.machine_id ?? '—')}</strong></td>
+          <td class="font-mono">${esc(row.machine_type ?? '—')}</td>
+          <td>${failureBadge(row.predicted_failure)}</td>
+          <td>${esc(row.failure_type || '—')}</td>
+          <td>${healthBadge(row.health_status)}</td>
+          <td class="font-mono">${row.tool_wear != null ? row.tool_wear + ' min' : '—'}</td>
+          <td class="font-mono">${row.torque != null ? row.torque + ' Nm' : '—'}</td>
+          <td class="font-mono text-muted">${latency}</td>
+          <td class="text-muted">${fmtDate(row.created_at)}</td>
+        </tr>`;
+    }).join('');
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="8" class="table-empty table-error">Failed to load history — ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="table-empty table-error">Failed to load history — ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -438,28 +485,39 @@ async function loadAlerts() {
       return;
     }
 
-    feed.innerHTML = alerts.map(a => `
-      <div class="alert-item">
-        <div class="alert-item-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-            <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-          </svg>
-        </div>
-        <div class="alert-item-body">
-          <div class="alert-item-title">
-            <strong>${esc(a.machine_id ?? '—')}</strong> — ${esc(a.failure_type || 'Failure detected')}
+    feed.innerHTML = alerts.map(a => {
+      // Inference latency from serializer field
+      const latencyPart = a.inference_time_ms != null && a.inference_time_ms > 0
+        ? `<span class="alert-chip">⚡ ${a.inference_time_ms}ms</span>` : '';
+
+      return `
+        <div class="alert-item fade-in">
+          <div class="alert-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
           </div>
-          <div class="alert-item-meta">
-            By ${esc(a.username ?? '—')} · ${fmtDate(a.created_at)}
-            ${a.air_temperature != null ? ` · Air: ${a.air_temperature}K` : ''}
-            ${a.rotational_speed != null ? ` · RPM: ${a.rotational_speed}` : ''}
-            ${a.tool_wear != null ? ` · Wear: ${a.tool_wear}min` : ''}
+          <div class="alert-item-body">
+            <div class="alert-item-title">
+              <strong>${esc(a.machine_id ?? '—')}</strong>
+              <span class="alert-sep">·</span>
+              ${esc(a.failure_type || 'Failure Detected')}
+            </div>
+            <div class="alert-item-meta">
+              <span>By <strong>${esc(a.username ?? '—')}</strong></span>
+              <span class="meta-dot">·</span>
+              <span>${fmtDate(a.created_at)}</span>
+              ${a.air_temperature != null ? `<span class="meta-dot">·</span><span>Air: ${a.air_temperature}K</span>` : ''}
+              ${a.rotational_speed != null ? `<span class="meta-dot">·</span><span>RPM: ${a.rotational_speed}</span>` : ''}
+              ${a.tool_wear != null ? `<span class="meta-dot">·</span><span>Wear: ${a.tool_wear}min</span>` : ''}
+              ${a.torque != null ? `<span class="meta-dot">·</span><span>Torque: ${a.torque}Nm</span>` : ''}
+            </div>
+            <div class="alert-item-chips">${latencyPart}</div>
           </div>
-        </div>
-        <div class="alert-item-badge">${healthBadge(a.health_status)}</div>
-      </div>
-    `).join('');
+          <div class="alert-item-badge">${healthBadge(a.health_status)}</div>
+        </div>`;
+    }).join('');
   } catch (e) {
     feed.innerHTML = `<div class="table-empty table-error">Failed to load alerts — ${esc(e.message)}</div>`;
   }

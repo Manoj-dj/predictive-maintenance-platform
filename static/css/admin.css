@@ -332,4 +332,56 @@
 @media (max-width: 900px) {
   .eda-charts-grid { grid-template-columns: 1fr; }
   .drawer-form-grid { grid-template-columns: 1fr; }
-}
+}
+
+/* ── Sticky table header for admin tables ────────────────────── */
+.table-wrap .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface-2);
+  backdrop-filter: blur(8px);
+}
+
+/* ── Better table row hover ─────────────────────────────────── */
+.data-table tbody tr {
+  transition: background var(--transition), box-shadow var(--transition);
+}
+.data-table tbody tr:hover td:first-child {
+  font-weight: 600;
+}
+
+/* ── Role badge polish ───────────────────────────────────────── */
+.badge {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 3px var(--space-2);
+}
+
+/* ── Chart card hover ─────────────────────────────────────────── */
+.chart-card {
+  transition: box-shadow var(--transition);
+}
+.chart-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* ── KPI strip equal heights ────────────────────────────────── */
+.kpi-strip > .kpi-card,
+.kpi-strip-5 > .kpi-card {
+  height: 100%;
+  min-height: 100px;
+}
+
+/* ── Empty state improvements ──────────────────────────────── */
+.table-empty {
+  padding: var(--space-10) var(--space-4);
+  text-align: center;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
